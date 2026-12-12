@@ -26,7 +26,7 @@ nav .wrap{display:flex;align-items:center;gap:28px;height:68px}
 .links{display:flex;gap:26px;margin-left:12px;color:var(--mut);font-size:15px}
 .links a:hover{color:var(--tx)}
 .sp{flex:1}
-.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:999px;font-weight:600;font-size:15px;border:1px solid var(--line);background:transparent;color:var(--tx);cursor:pointer;transition:.18s}
+.btn{white-space:nowrap;display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:999px;font-weight:600;font-size:15px;border:1px solid var(--line);background:transparent;color:var(--tx);cursor:pointer;transition:.18s}
 .btn:hover{border-color:#34405a;background:#121722}
 .btn.pri{background:var(--mint);color:#04140e;border-color:var(--mint)}
 .btn.pri:hover{background:#8ff5d3;transform:translateY(-1px);box-shadow:0 10px 30px -8px rgba(110,240,196,.55)}
@@ -110,6 +110,7 @@ footer{border-top:1px solid var(--line);padding:36px 0;color:var(--mut);font-siz
 footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
 .rv{opacity:0;transform:translateY(26px);transition:opacity .8s ease,transform .8s ease}
 .rv.in{opacity:1;transform:none}
+@media(max-width:1000px){.links{display:none}}
 @media(max-width:900px){
  .links{display:none}
  .row,.row.rev{grid-template-columns:1fr;gap:36px;margin-top:80px}.row.rev .txt{order:0}
