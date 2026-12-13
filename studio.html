@@ -2286,7 +2286,7 @@ function buildHub(){
   ];
   var hub = document.createElement('div'); hub.id = 'hub';
   hub.innerHTML = '<div class="hw"><header><div class="hl">Studio <span>Voix</span></div><div class="hs"></div><button id="hAcc">Se connecter</button><button id="hGo" class="pri">Studio libre →</button></header>' +
-    '<h1>Que veux-tu créer aujourd’hui ?</h1><p class="hp">Choisis un point de départ. Tu pourras tout modifier ensuite dans le studio.</p><div class="hg" id="hGrid"></div></div>';
+    '<h1>Que veux-tu créer aujourd’hui ?</h1><p class="hp">Choisis un point de départ. Tu pourras tout modifier ensuite dans le studio.</p><div class="hg" id="hGrid"></div><p class="hp" style="margin-top:28px;font-size:12px;opacity:.6">Version du 13/12 · correctif lecture 48 kHz</p></div>';
   document.body.appendChild(hub);
   var grid = hub.querySelector('#hGrid');
   CARDS.forEach(function(c){ var b = document.createElement('button'); b.className = 'hc'; b.dataset.k = c[0]; b.innerHTML = ILL[c[0]] + '<div><b>' + c[1] + '</b><small>' + c[2] + '</small></div>'; grid.appendChild(b); });
