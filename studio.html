@@ -121,7 +121,7 @@ body.guide #wiz{display:flex}body.guide #tb,body.guide #bot{display:none}
     <button class="tbtn" id="bPlay" title="Lecture / pause (Espace)">▶</button>
     <button class="tbtn" id="bRec" title="Enregistrer sur la piste armée">●</button>
     <div id="tc">00:00.0</div>
-    <div class="meter" title="Niveau du micro"><i id="lvl"></i></div>
+    <div class="meter" title="Niveau du micro"><i id="lvl"></i></div><div class="meter" title="Niveau du son qui sort (lecture)" style="margin-left:6px"><i id="outLvl" style="background:var(--amb)"></i></div>
     <div class="sp"></div>
     <button id="resume" class="pri">↺ Reprendre mon dernier projet</button><span id="status"></span><button id="bMode" title="Parcours guidé en 4 étapes ou studio complet">Mode guidé</button>
     <button id="bExp" class="pri">Exporter (WAV)</button>
@@ -1446,6 +1446,7 @@ function buildGraph(ac, from, offline, onlyVoice){
     master.connect(hp); hp.connect(ls); ls.connect(hs); hs.connect(gl); gl.connect(mk); mk.connect(lim);
   } else master.connect(lim);
   lim.connect(ac.destination);
+  if (!offline){ var oa = ac.createAnalyser(); oa.fftSize = 1024; lim.connect(oa); S.out = oa; S.quietSince = 0; }
   var t0 = offline ? 0 : ac.currentTime + 0.06, srcs = [], p = fx(), solo = anySolo();
   if (!offline && S.metro) metroClicks(ac, from, t0, srcs);
   S.lanes.forEach(function(l){
@@ -1474,7 +1475,9 @@ function metroClicks(ac, from, t0, srcs){
 }
 function play(){
   if (!S.clips.length && !(S.metro && S.rec && S.rec.on)){ toast('Rien à jouer pour l’instant : enregistre ou importe un fichier.'); return; }
-  var ac = ctx(); stopSources(); var g = buildGraph(ac, S.pos, false, false); S.sources = g.srcs; S.t0 = g.t0; S.p0 = S.pos; S.playing = true; $('bPlay').textContent = '❚❚'; loop();
+  var ac = ctx();
+  if (ac.state !== 'running'){ ac.resume().then(function(){ if (ac.state === 'running') play(); else toast('Le navigateur bloque le son. Clique sur la page puis relance la lecture.'); }); if (!S._rs){ S._rs = 1; setTimeout(function(){ S._rs = 0; }, 800); } else return; return; }
+  stopSources(); var g = buildGraph(ac, S.pos, false, false); S.sources = g.srcs; S.t0 = g.t0; S.p0 = S.pos; S.playing = true; $('bPlay').textContent = '❚❚'; loop();
 }
 function stopSources(){ S.sources.forEach(function(s){ try{ s.stop(); s.disconnect(); }catch(e){} }); S.sources = []; }
 function pause(){ if (S.playing) S.pos = S.p0 + (S.ac.currentTime - S.t0); stopSources(); S.playing = false; $('bPlay').textContent = '▶'; updPh(); }
@@ -1483,7 +1486,16 @@ function loop(){
   if (!S.playing && !(S.rec && S.rec.on)) return;
   if (S.playing){ S.pos = S.p0 + (S.ac.currentTime - S.t0); if (S.pos > lastEnd() + 0.4 && !(S.rec && S.rec.on)){ pause(); return; } }
   var x = tx(S.pos), W = viewW(); if (x > W - 40 || x < 0){ setView(S.pos - W/S.pps*0.1); }
-  updPh(); drawPitch(); requestAnimationFrame(loop);
+  outWatch(); updPh(); drawPitch(); requestAnimationFrame(loop);
+}
+function outWatch(){
+  var m = $('outLvl'); if (!S.out){ return; }
+  if (!S.outBuf) S.outBuf = new Float32Array(1024); S.out.getFloatTimeDomainData(S.outBuf); var pk = 0; for (var i = 0; i < S.outBuf.length; i++){ var a = Math.abs(S.outBuf[i]); if (a > pk) pk = a; }
+  if (m) m.style.width = Math.min(100, pk * 130) + '%';
+  if (S.playing && !(S.rec && S.rec.on)){
+    if (pk > 0.002){ S.quietSince = 0; S.heard = true; }
+    else { if (!S.quietSince) S.quietSince = performance.now(); if (performance.now() - S.quietSince > 3500 && !S.warnedQuiet && S.pos > S.p0 + 1.5 && S.pos < lastEnd() - 1){ S.warnedQuiet = true; toast('La lecture avance mais aucun son ne sort. Vérifie le volume de l’ordinateur, la sortie audio choisie, et que l’onglet n’est pas coupé.'); } }
+  }
 }
 
 /* ---------- enregistrement / import ---------- */
@@ -1781,7 +1793,9 @@ async function makeInstClip(x, fs, start, taps){
   var id = uid('B'); S.bufs[id] = buf; pushUndo();
   var l = laneFor('inst', start, buf.duration); if (!S.clips.some(function(c){ return c.lane === l.id; })) l.name = spec.name;
   var c = addClip(l, id, start, spec.name); S.selLane = l.id; renderTimeline(); selectClip(c.id);
-  toast(notes.length + ' ' + (IN.mode === 'mel' ? 'notes' : 'coups') + ' jouées par « ' + spec.name + ' » sur la piste « ' + l.name + ' ».');
+  toast(notes.length + ' ' + (IN.mode === 'mel' ? 'notes' : 'coups') + ' jouées par « ' + spec.name + ' » sur la piste « ' + l.name + ' ». Écoute en cours…');
+  var hp = $('iHelp'); if (hp) hp.textContent = '✓ Ton ' + (IN.mode === 'mel' ? 'air' : 'rythme') + ' est joué par « ' + spec.name + ' » (' + notes.length + (IN.mode === 'mel' ? ' notes' : ' coups') + '). Appuie sur ▶ pour le réécouter, ou choisis un autre instrument puis « Changer le son du clip sélectionné ».';
+  S.warnedQuiet = false; S.pos = start; setTimeout(function(){ if (!(S.rec && S.rec.on)) play(); }, 150);
 }
 async function resoundSel(){
   var c = S.sel && clipOf(S.sel), b = c && S.bufs[c.src];
