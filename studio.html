@@ -246,7 +246,7 @@ body.guide #wiz{display:flex}body.guide #tb,body.guide #bot{display:none}
       <div class="pn" id="pSet">
         <div class="grid2" style="grid-template-columns:repeat(2,minmax(260px,1fr))">
           <div><b>Enregistrement</b>
-            <label class="f" style="flex-direction:row;align-items:center;gap:8px;color:var(--tx);margin-top:8px"><input type="checkbox" id="sCin" checked> Décompte d’une mesure avant d’enregistrer</label>
+            <label class="f" style="flex-direction:row;align-items:center;gap:8px;color:var(--tx);margin-top:8px"><input type="checkbox" id="sCin"> Décompte d’une mesure avant d’enregistrer</label>
             <label class="f" style="margin-top:8px"><span>Décalage du micro à compenser : <b id="sLatV">0</b> ms</span><input type="range" id="sLat" min="0" max="400" value="0"></label>
             <div class="row" style="margin-top:6px"><button id="sCal">Calibrer (haut-parleurs, sans casque)</button><span id="sCalMsg" class="hint" style="margin:0"></span></div>
             <div class="note">Si ce que tu chantes arrive en retard sur la musique, augmente ce décalage. La calibration joue un clic et mesure son retard dans le micro.</div></div>
@@ -994,7 +994,11 @@ function render(spec, notes, fs) {
 /* ---------- voix -> notes ---------- */
 function nearestAllowed(c, al) { var best = Math.round(c), bd = 9; for (var x = Math.floor(c) - 2; x <= Math.ceil(c) + 2; x++) { if (!al[((x % 12) + 12) % 12]) continue; var d = Math.abs(x - c); if (d < bd) { bd = d; best = x; } } return best; }
 function notesFromPitch(x, fs, opt) {
-  opt = opt || {}; var DSP = root.DSP, tr = DSP.trackPitch(x, fs), n = tr.f0.length, hopS = tr.hop / fs, i, m = new Array(n), maxR = 1e-9;
+  opt = opt || {};
+  /* micro faible (réglages automatiques désactivés) : on remet le niveau à un volume correct avant l'analyse */
+  var pkx = 0, qi; for (qi = 0; qi < x.length; qi += 1) { var av = x[qi] < 0 ? -x[qi] : x[qi]; if (av > pkx) pkx = av; }
+  if (pkx > 0.0004 && pkx < 0.4) { var gx = Math.min(300, 0.5 / pkx), y2 = new Float32Array(x.length); for (qi = 0; qi < x.length; qi++) y2[qi] = x[qi] * gx; x = y2; }
+  var DSP = root.DSP, tr = DSP.trackPitch(x, fs), n = tr.f0.length, hopS = tr.hop / fs, i, m = new Array(n), maxR = 1e-9;
   for (i = 0; i < n; i++) { m[i] = tr.f0[i] > 0 ? DSP.hz2midi(tr.f0[i]) : NaN; if (tr.rms[i] > maxR) maxR = tr.rms[i]; }
   var segs = [], cur = null, gap = 0;
   function close() { if (cur && cur.fr.length >= 5) { var s = cur.fr.slice().sort(function (a, b) { return a - b; }); segs.push({ i0: cur.i0, i1: cur.i1, m: s[s.length >> 1], r: cur.r / cur.fr.length }); } cur = null; }
@@ -1185,7 +1189,7 @@ function runTask(task, a) {
 var $ = function(id){ return document.getElementById(id); };
 var NOTES = ['Do','Do#','Ré','Ré#','Mi','Fa','Fa#','Sol','Sol#','La','La#','Si'];
 function HW(){ var l = document.querySelector('#tlwrap .rul .lab'); return l ? l.offsetWidth : 210; }
-var S = { ac:null, lanes:[], clips:[], takes:{}, bufs:{}, sel:null, selLane:null, arm:null, active:null, pos:0, playing:false, t0:0, p0:0, sources:[], ab:'final', rec:null, nid:1, busy:0, pps:40, vt:0, snap:true, focus:true, bpm:100, beats:4, grid:true, metro:false, phones:true, countIn:true, lat:0, mastering:true, rev:0, undo:[], redo:[], token:0 };
+var S = { ac:null, lanes:[], clips:[], takes:{}, bufs:{}, sel:null, selLane:null, arm:null, active:null, pos:0, playing:false, t0:0, p0:0, sources:[], ab:'final', rec:null, nid:1, busy:0, pps:40, vt:0, snap:true, focus:true, bpm:100, beats:4, grid:true, metro:false, phones:true, countIn:false, lat:0, mastering:true, rev:0, undo:[], redo:[], token:0 };
 function uid(p){ return p + (S.nid++); }
 
 /* ---------- calcul hors du fil principal (Worker) avec repli ---------- */
@@ -1785,8 +1789,9 @@ function quantizeNotes(notes, start, q, keepDur){
 async function makeInstClip(x, fs, start, taps){
   var spec = IN.sel; if (!spec) return;
   x = trimLat(x, fs);
+  var pkIn = 0; for (var qi = 0; qi < x.length; qi++){ var av = Math.abs(x[qi]); if (av > pkIn) pkIn = av; }
   var notes = IN.mode === 'mel' ? INST.notesFromPitch(x, fs, { snap:$('iSnap').checked, oct:+$('iOct').value, spec:spec }) : INST.notesFromRhythm(x, fs, spec, taps);
-  if (!notes.length){ toast(IN.mode === 'mel' ? 'Aucune note détectée : chante plus près du micro, de façon claire et continue.' : 'Aucun coup détecté : tape ou claque plus fort, ou utilise le bouton TAP.'); return; }
+  if (!notes.length){ var why = pkIn < 0.01 ? ' Ton micro est presque muet (niveau ' + Math.round(pkIn * 100) + ' %) : choisis le bon micro dans Chrome, ou monte son volume dans les réglages Windows (Son > Entrée).' : (IN.mode === 'mel' ? ' Chante plus près du micro, une note claire et continue (« la la la »), sans bruit autour.' : ' Tape ou claque plus fort, ou utilise le bouton TAP.'); var msg = (IN.mode === 'mel' ? 'Aucune note détectée.' : 'Aucun coup détecté.') + why; toast(msg); var hp0 = $('iHelp'); if (hp0) hp0.textContent = '⚠ ' + msg; return; }
   var q = +$('iQuant').value; if (q) quantizeNotes(notes, start, q, IN.mode === 'mel');
   busy('Création de l’instrument…');
   var buf = await INST.render(spec, notes); buf._meta = { notes:notes, mode:IN.mode, name:spec.name, key:spec.key };
@@ -2286,7 +2291,7 @@ function buildHub(){
   ];
   var hub = document.createElement('div'); hub.id = 'hub';
   hub.innerHTML = '<div class="hw"><header><div class="hl">Studio <span>Voix</span></div><div class="hs"></div><button id="hAcc">Se connecter</button><button id="hGo" class="pri">Studio libre →</button></header>' +
-    '<h1>Que veux-tu créer aujourd’hui ?</h1><p class="hp">Choisis un point de départ. Tu pourras tout modifier ensuite dans le studio.</p><div class="hg" id="hGrid"></div><p class="hp" style="margin-top:28px;font-size:12px;opacity:.6">Version du 13/12 · correctif lecture 48 kHz</p></div>';
+    '<h1>Que veux-tu créer aujourd’hui ?</h1><p class="hp">Choisis un point de départ. Tu pourras tout modifier ensuite dans le studio.</p><div class="hg" id="hGrid"></div><p class="hp" style="margin-top:28px;font-size:12px;opacity:.6">Version du 13/12 · lecture 48 kHz + décompte désactivé</p></div>';
   document.body.appendChild(hub);
   var grid = hub.querySelector('#hGrid');
   CARDS.forEach(function(c){ var b = document.createElement('button'); b.className = 'hc'; b.dataset.k = c[0]; b.innerHTML = ILL[c[0]] + '<div><b>' + c[1] + '</b><small>' + c[2] + '</small></div>'; grid.appendChild(b); });
@@ -2313,6 +2318,8 @@ function buildHub(){
 
 buildUI(); buildInstUI(); buildExt(); addLane('voice', 'Voix'); addLane('inst', 'Instrumental'); S.selLane = S.lanes[0].id; renderTimeline(); updUndo(); updSelInfo(); drawPitch();
 window.__S = S;
+window.addEventListener('error', function(e){ try { toast('Erreur dans l’appli : ' + (e.message || e.error)); } catch (x) {} });
+window.addEventListener('unhandledrejection', function(e){ try { toast('Erreur dans l’appli : ' + ((e.reason && e.reason.message) || e.reason)); } catch (x) {} });
 })();
 </script>
 </body>
